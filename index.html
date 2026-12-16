@@ -152,6 +152,28 @@
       outline: none;
     }
 
+    .search-summary {
+      min-height: 22px;
+      margin: 8px 2px 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 22px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .search-domain {
+      display: inline-block;
+      padding: 0 5px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: rgba(127,127,127,.06);
+      font-family: var(--mono);
+      line-height: 16px;
+      vertical-align: middle;
+    }
+
     .results-wrap { margin-top: 16px; }
 
     .results-head {
@@ -254,10 +276,11 @@
     </header>
 
     <section class="card" aria-labelledby="search-label">
-      <label id="search-label" for="search">Enter a search term or paste a complete CSP header</label>
+      <label id="search-label" for="search">Enter search text, script sources, or a CSP header</label>
       <div class="textarea-wrap">
-        <textarea id="search" placeholder="e.g., script-src 'self' https://*.cdn.com 'unsafe-inline' ..." rows="4" autofocus></textarea>
+        <textarea id="search" aria-describedby="search-summary" placeholder="e.g., script-src 'self' https://*.cdn.com" rows="4" autofocus></textarea>
       </div>
+      <div id="search-summary" class="search-summary" role="status" aria-live="polite" aria-atomic="true"></div>
       <div class="results-wrap">
         <div class="results-head">
           <span>Results: <span id="resultsCount">0</span></span>

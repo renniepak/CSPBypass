@@ -3,6 +3,7 @@ document.addEventListener('DOMContentLoaded', () => {
      * Elements from the DOM
      */
     const searchInput = document.getElementById('search');
+    const searchSummary = document.getElementById('search-summary');
     const resultsList = document.getElementById('results');
     const resultsCount = document.getElementById('resultsCount');
     const creditsSpan = document.getElementById('credits');
@@ -101,6 +102,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
+    const showSearchSummary = text => {
+        searchSummary.textContent = text;
+        searchSummary.title = text;
+    };
+
     /**
      * Displays the search results in the results list.
      * @param {Array} data - The data to display.
@@ -108,19 +114,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const displayResults = (data, options = {}) => {
         const { showUnsafeInline } = options;
         const warningRow = showUnsafeInline
-            ? `<li class="result-warning"><strong>NOTICE</strong><br><br><span class="code">'unsafe-inline' allows the execution of unsafe in-page scripts and event handlers.</span></li>`
+            ? `<li class="result-warning"><strong>NOTICE</strong><br><br><span class="code">'unsafe-inline' allows inline JavaScript execution.</span></li>`
             : '';
-
-        if (!data.length) {
-            resultsList.innerHTML = warningRow || '<li>No results found</li>';
-            resultsCount.textContent = showUnsafeInline ? 1 : 0;
-            return;
-        }
-
-        resultsList.innerHTML =
-            warningRow +
-            data.map(item => `<li><strong>${htmlEncode(item.domain)}</strong><br><br><span class="code">${htmlEncode(item.code)}</span></li>`).join('');
-        resultsCount.textContent = data.length + (showUnsafeInline ? 1 : 0);
+        resultsList.innerHTML = warningRow + data.map(item =>
+            `<li><strong>${htmlEncode(item.domain)}</strong><br><br><span class="code">${htmlEncode(item.code)}</span></li>`
+        ).join('') || '<li>No results found</li>';
+        resultsCount.textContent = data.length;
     };
 
     /**
@@ -156,143 +155,146 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     /**
-     * Parses a single CSP source token into a structured object.
-     * Handles wildcards (*.example.com), exact hosts, path constraints,
-     * and protocol enforcement per the W3C CSP spec.
-     *
-     * @param {string} token - A single CSP source token.
-     * @returns {{ scheme: string|null, host: string, wildcardSubdomain: boolean, pathPrefix: string|null }}
+     * CSP3 parsing and domain-only matching.
+     * https://www.w3.org/TR/2026/WD-CSP3-20261208/
      */
-    const parseCSPSource = (token) => {
-        // Handle bare scheme like "https:" — matches all URLs with that scheme
-        if (/^[a-z][a-z0-9+\-.]*:$/i.test(token)) {
-            return { scheme: token.slice(0, -1).toLowerCase(), host: '*', wildcardSubdomain: false, pathPrefix: null };
+    const trimASCII = value => value.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+    const splitASCII = value => trimASCII(value).split(/[\t\n\f\r ]+/).filter(Boolean);
+    const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+    const knownDirectives = new Set([
+        'default-src', 'script-src', 'script-src-elem', 'script-src-attr',
+        'child-src', 'connect-src', 'font-src', 'frame-src', 'img-src',
+        'manifest-src', 'media-src', 'object-src', 'style-src', 'style-src-elem',
+        'style-src-attr', 'worker-src', 'base-uri', 'sandbox', 'form-action',
+        'frame-ancestors', 'report-uri', 'report-to', 'upgrade-insecure-requests',
+        'block-all-mixed-content', 'require-trusted-types-for', 'trusted-types',
+        'webrtc'
+    ]);
+
+    // CSP3 §2.2.1: ASCII whitespace only, non-ASCII directives ignored,
+    // and the FIRST occurrence of each directive wins (including empty ones).
+    const parseCSPDirectives = value => {
+        const directives = Object.create(null);
+        for (const part of value.split(';')) {
+            const token = trimASCII(part);
+            if (!token || /[^\t\n\f\r\x20-\x7e]/.test(token)) continue;
+            const [name, ...sources] = splitASCII(token);
+            const key = name.toLowerCase();
+            if (!/^[a-z0-9-]+$/.test(key)) continue;
+            if (!has(directives, key)) directives[key] = sources;
         }
-
-        // Extract scheme if present (e.g. https://)
-        let scheme = null;
-        let rest = token;
-        const schemeMatch = token.match(/^([a-z][a-z0-9+\-.]*):\/\//i);
-        if (schemeMatch) {
-            scheme = schemeMatch[1].toLowerCase();
-            rest = token.slice(schemeMatch[0].length);
-        }
-
-        // Separate host from path
-        const slashIdx = rest.indexOf('/');
-        let host = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
-        // CSP path prefix: present only if a slash exists after the host
-        const pathPrefix = slashIdx === -1 ? null : rest.slice(slashIdx);
-
-        // Strip port number (CSP ports would need their own matching logic — for now ignored)
-        host = host.split(':')[0].toLowerCase();
-
-        // Detect wildcard subdomain (*.example.com)
-        const wildcardSubdomain = host.startsWith('*.');
-        if (wildcardSubdomain) {
-            host = host.slice(2); // remove "*."
-        }
-
-        return { scheme, host, wildcardSubdomain, pathPrefix };
+        return directives;
     };
 
-    /**
-     * Tests whether a TSV entry is allowed by a single parsed CSP source.
-     * Extracts the URL from the code snippet (src="...") and matches scheme,
-     * host, and path prefix per the CSP spec.
-     *
-     * Path matching rule: the CSP path is a prefix.
-     *   https://example.com/gtag/js  → allows /gtag/js and /gtag/js/anything
-     *                                   but NOT /gtag/jsloader or /gtag/other
-     *
-     * @param {string} entryDomain - Domain column from the TSV.
-     * @param {string} entryCode   - Code column (HTML snippet containing a URL).
-     * @param {object} cspSource   - Output of parseCSPSource().
-     * @returns {boolean}
-     */
-    const matchesCspSource = (entryDomain, entryCode, cspSource) => {
-        // Try to extract the URL from src="..." or href="..." in the code snippet.
-        // Only fall back to the domain column if the code has no explicit URL — otherwise
-        // the synthetic https:// fallback would bypass scheme-specific CSP tokens.
-        // Collect every src/href URL, then keep the first one that is absolute
-        // (scheme://host) or scheme-relative (//host). Scheme-relative URLs are
-        // normalised to https:// so they parse. Taking the first *usable* URL
-        // (rather than only the first URL) skips a leading relative src (e.g. "/%GG")
-        // that would otherwise hide the real gadget URL that follows it.
-        const firstUrl = [...entryCode.matchAll(/(?:src|href)=["']?([^"' >]+)/gi)]
-            .map(m => m[1])
-            .find(u => /^([a-z][a-z0-9+\-.]*:)?\/\//i.test(u));
-        const candidateUrls = firstUrl
-            ? [firstUrl.startsWith('//') ? 'https:' + firstUrl : firstUrl]
-            : ['https://' + entryDomain];
-
-        for (const candidate of candidateUrls) {
-            const m = candidate.match(/^([a-z][a-z0-9+\-.]*):\/\/([^/?#]+)(\/[^?#]*)?/i);
-            if (!m) continue;
-
-            const urlScheme = m[1].toLowerCase();
-            const urlHost   = m[2].split(':')[0].toLowerCase(); // strip port
-            const urlPath   = m[3] || '/';
-
-            const { scheme, host, wildcardSubdomain, pathPrefix } = cspSource;
-
-            // 1. Scheme check — only enforced when the CSP token included a scheme
-            if (scheme && scheme !== urlScheme) continue;
-
-            // 2. Host check
-            if (host !== '*') {
-                if (wildcardSubdomain) {
-                    // *.example.com matches sub.example.com but NOT example.com itself
-                    if (!urlHost.endsWith('.' + host)) continue;
-                } else {
-                    if (urlHost !== host) continue;
-                }
+    // Accept HTTP policies, Chromium's "directive: source, source" display,
+    // and bare source lists. Regular and report-only headers are matched alike.
+    const parseCSP = input => {
+        const headers = [...input.matchAll(/(?:^|[\r\n])[\t\f ]*content-security-policy(?:-report-only)?[\t ]*:[\t ]*/gi)];
+        const fields = headers.length ? headers.map((header, index) =>
+            input.slice(header.index + header[0].length, headers[index + 1]?.index ?? input.length)
+        ) : [input];
+        const policies = [];
+        let isPolicy = headers.length > 0;
+        for (let field of fields) {
+            let chromium = false;
+            field = field.replace(/(^|[;\r\n])[\t\f ]*([a-z0-9-]+)[\t\f ]*:[\t\f ]*/gi, (match, separator, name) => {
+                if (!knownDirectives.has(name.toLowerCase())) return match;
+                chromium = true;
+                return `${separator ? ';' : ''}${name} `;
+            });
+            // Chromium uses commas between sources; HTTP uses them between policies.
+            const values = chromium ? [field.replace(/,/g, ' ')] : field.split(',');
+            for (const value of values) {
+                const directives = parseCSPDirectives(value);
+                if (Object.keys(directives).some(name => knownDirectives.has(name))) isPolicy = true;
+                policies.push(directives);
             }
-
-            // 3. Path prefix check (only when a path was specified in the CSP token)
-            if (pathPrefix && pathPrefix !== '/') {
-                // Per spec: path is a prefix match at a path-segment boundary.
-                // /gtag/js allows /gtag/js and /gtag/js/foo but NOT /gtag/jsloader
-                const prefixWithSlash = pathPrefix.endsWith('/') ? pathPrefix : pathPrefix + '/';
-                if (urlPath !== pathPrefix && !urlPath.startsWith(prefixWithSlash)) continue;
-            }
-
-            return true;
         }
-        return false;
+        const sourceValue = input.replace(/,/g, ' ');
+        if (!isPolicy && isCSPSourceList(splitASCII(sourceValue), input.includes(','))) {
+            return { policies: [parseCSPDirectives(`script-src ${sourceValue}`)], isPolicy: true };
+        }
+        return { policies, isPolicy };
     };
 
-    const processCSPDirective = (cspDirective) => {
-        const keywords = new Set([
-            "'self'", "'unsafe-inline'", "'unsafe-eval'", "'none'",
-            "'strict-dynamic'", "'wasm-unsafe-eval'", "'report-sample'"
-        ]);
-        return cspDirective
-            .split(/\s+/)
-            .filter(token =>
-                token &&
-                !keywords.has(token.toLowerCase()) &&
-                !token.match(/^'(nonce|sha(256|384|512))-/i)
-            )
-            .map(parseCSPSource);
+    const effectiveSources = (policy, directive = 'script-src-elem') => {
+        const name = [directive, 'script-src', 'default-src'].find(key => has(policy, key));
+        // null means unrestricted; [] means block everything.
+        return name === undefined ? null : policy[name];
     };
 
-    /**
-     * Parses a CSP header into a directive -> value map.
-     * @param {string} csp - The full CSP string.
-     * @returns {Object} - Map of directive to value string.
-     */
-    const parseCSPDirectives = (csp) => {
-        const normalized = csp.replace(/\s+/g, ' ').trim();
-        return normalized.split(';')
-            .map(part => part.trim())
-            .filter(Boolean)
-            .reduce((acc, part) => {
-                const [name, ...rest] = part.split(/\s+/);
-                if (!name) return acc;
-                acc[name.toLowerCase()] = rest.join(' ');
-                return acc;
-            }, {});
+    const allowsUnsafeInline = parsed => ['script-src-elem', 'script-src-attr'].some(directive => {
+        const lists = parsed.policies.map(policy => effectiveSources(policy, directive));
+        return lists.some(sources => sources !== null) && lists.every(sources => sources === null || (
+            sources.some(token => token.toLowerCase() === "'unsafe-inline'") &&
+            !sources.some(token => token.toLowerCase() === "'strict-dynamic'" ||
+                /^'(?:nonce|sha256|sha384|sha512)-[a-z0-9+/_-]+={0,2}'$/i.test(token))
+        ));
+    });
+
+    // Validate source syntax, retaining only the hostname or wildcard.
+    const pchar = "(?:[a-z0-9\\-._~!$&'()*+=:@]|%[a-f0-9]{2})";
+    const hostSource = new RegExp(
+        '^(?:[a-z][a-z0-9+.-]*:\\/\\/)?' +
+        '(\\*|(?:\\*\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.?)' +
+        '(?::(?:\\*|[0-9]+))?' +
+        '(?:/(?:' + pchar + '+(?:/' + pchar + '*)*)?)?$', 'i'
+    );
+    const sourceHost = token => {
+        if (token === '*' || /^https?:$/i.test(token)) return '*';
+        return token.match(hostSource)?.[1].toLowerCase() ?? null;
+    };
+
+    const sourceKeywords = new Set([
+        "'self'", "'none'", "'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'",
+        "'strict-dynamic'", "'unsafe-hashes'", "'report-sample'",
+        "'unsafe-allow-redirects'", "'inline-speculation-rules'", "'trusted-types-eval'"
+    ]);
+    // Recognize bare source lists, but keep ambiguous single terms such as
+    // angular.min.js and ordinary phrases available for literal text searches.
+    const isCSPSourceList = (sources, commaSeparated = false) => sources.length > 0 &&
+        (commaSeparated || sources.length > 1 || /^(?:['*]|[a-z][a-z0-9+.-]*:)/i.test(sources[0])) &&
+        sources.every(token =>
+            sourceKeywords.has(token.toLowerCase()) ||
+            /^'(?:nonce|sha256|sha384|sha512)-[a-z0-9+/_-]+={0,2}'$/i.test(token) ||
+            /^[a-z][a-z0-9+.-]*:$/i.test(token) ||
+            (hostSource.test(token) && /[.*:/]/.test(token))
+        );
+
+    const matchesCSPDomain = (domain, host) => host === '*' ||
+        (host.startsWith('*.') ? domain.endsWith(host.slice(1)) : domain === host);
+
+    const getCSPDomains = parsed => {
+        const lists = parsed.policies.map(policy => {
+            const tokens = effectiveSources(policy);
+            return tokens === null ? ['*'] : tokens.map(sourceHost).filter(Boolean);
+        });
+        // Host/wildcard patterns only overlap when one contains the other.
+        // Keep patterns allowed by every policy, then drop redundant narrower ones.
+        const candidates = [...new Set(lists.flat())];
+        const domains = candidates.filter(host => lists.every(list =>
+            list.some(source => matchesCSPDomain(host, source))
+        ));
+        return domains.filter(host => !domains.some(other =>
+            host !== other && matchesCSPDomain(host, other)
+        ));
+    };
+
+    const createCSPMatcher = domains => domain =>
+        domains.some(host => matchesCSPDomain(domain.toLowerCase(), host));
+
+    const showCSPDomainSummary = domains => {
+        if (domains.length === 0) return showSearchSummary('Script domains: none');
+        if (domains.includes('*')) return showSearchSummary('Script domains: all');
+        showSearchSummary('Script domains: ');
+        domains.forEach((domain, index) => {
+            if (index > 0) searchSummary.append(' ');
+            const tag = document.createElement('span');
+            tag.className = 'search-domain';
+            tag.textContent = domain;
+            searchSummary.append(tag);
+        });
+        searchSummary.title = searchSummary.textContent;
     };
 
     /**
@@ -300,44 +302,32 @@ document.addEventListener('DOMContentLoaded', () => {
      * @param {string} query - The search query.
      */
     const applySearch = (query) => {
-        const normalizedQuery = query.replace(/\s+/g, ' ').trim();
-        const trimmedQuery = normalizedQuery.toLowerCase();
+        const trimmedQuery = query.trim().toLowerCase();
         if (!trimmedQuery) {
+            showSearchSummary('');
             resultsList.innerHTML = '';
             resultsCount.textContent = 0;
             return;
         }
 
-        // Use normalizedQuery (original case) for CSP parsing so URL paths match correctly
-        const directives = parseCSPDirectives(normalizedQuery);
-        const effectiveScriptSrc = directives['script-src'] || directives['default-src'] || '';
-        // Per CSP3 spec: if a hash OR nonce is present, 'unsafe-inline' is ignored by the browser
-        // for ALL inline checks (script elements and event handlers alike).
-        // Hashes don't *allow* event handlers — they suppress unsafe-inline entirely.
-        // Only warn about unsafe-inline when there are no hashes or nonces neutralising it.
-        const hasNonceOrHash = /(^|\s)'nonce-[^\s']+'/i.test(effectiveScriptSrc) ||
-            /(^|\s)'sha(256|384|512)-[^\s']+'/i.test(effectiveScriptSrc);
-        const showUnsafeInline = /(^|\s)'unsafe-inline'/i.test(effectiveScriptSrc) && !hasNonceOrHash;
-
-        if (trimmedQuery.includes('script-src') || trimmedQuery.includes('default-src')) {
-            const directive = trimmedQuery.includes('script-src') ? 'script-src' : 'default-src';
-            // Use the case-preserved directive value for accurate URL matching
-            const cspDirective = directives[directive];
-            if (cspDirective) {
-                const processedItems = processCSPDirective(cspDirective);
-                const results = tsvData.filter(data =>
-                    processedItems.some(source => matchesCspSource(data.domain, data.code, source))
-                );
-                displayResults(results, { showUnsafeInline });
-                return;
-            }
+        // CSP parsing uses ASCII whitespace and separate repeated headers.
+        const parsed = parseCSP(query);
+        if (parsed.isPolicy) {
+            const domains = getCSPDomains(parsed);
+            const matchesDomain = createCSPMatcher(domains);
+            showCSPDomainSummary(domains);
+            displayResults(tsvData.filter(data => matchesDomain(data.domain)), {
+                showUnsafeInline: allowsUnsafeInline(parsed)
+            });
+            return;
         }
 
+        showSearchSummary(`Text search: ${JSON.stringify(query.trim())}`);
         const results = tsvData.filter(item =>
             item.domain.toLowerCase().includes(trimmedQuery) ||
             item.code.toLowerCase().includes(trimmedQuery)
         );
-        displayResults(results, { showUnsafeInline });
+        displayResults(results);
     };
 
     /**
