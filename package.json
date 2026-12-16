@@ -1,0 +1,13 @@
+{
+  "name": "cspbypass",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/csp.test.js",
+    "test:browser": "node --test test/browser.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^27.4.0",
+    "playwright-core": "^1.58.2"
+  }
+}
