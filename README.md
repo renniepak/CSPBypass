@@ -57,5 +57,5 @@ The website at [csp-domains.html](https://cspbypass.com/csp-domains.html) only d
 
 ## Maintainers
 
-- [Rennie](https://github.com/renniepak) — Creator & Maintainer
+- [René de Sain](https://github.com/renniepak) — Creator & Maintainer
 - [Jorian Woltjer](https://github.com/JorianWoltjer) — Maintainer
