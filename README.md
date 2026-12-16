@@ -55,6 +55,7 @@ This file contains every domain extracted from `Content-Security-Policy` headers
 
 The website at [csp-domains.html](https://cspbypass.com/csp-domains.html) only displays domains appearing in 10 or more CSPs for readability. The full unfiltered list is published here for anyone who finds it useful.
 
-## Contact
+## Maintainers
 
-For any inquiries, reach out to [@renniepak.nl on Bluesky](https://bsky.app/profile/renniepak.nl).
+- [Rennie](https://github.com/renniepak) — Creator & Maintainer
+- [Jorian Woltjer](https://github.com/JorianWoltjer) — Maintainer
