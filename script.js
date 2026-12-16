@@ -186,15 +186,33 @@ document.addEventListener('DOMContentLoaded', () => {
         return directives;
     };
 
+    const cspHeaderNames = new Set([
+        'content-security-policy',
+        'content-security-policy-report-only'
+    ]);
+    const httpHeaderPattern = /(?:^|[\r\n])([\t\f ]*)([!#$%&'*+\-.^_`|~a-z0-9]+)[\t ]*:[\t ]*/gi;
+
     // Accept HTTP policies, Chromium's "directive: source, source" display,
     // and bare source lists. Regular and report-only headers are matched alike.
+    // When a response header block is pasted, only CSP fields are parsed.
     const parseCSP = input => {
-        const headers = [...input.matchAll(/(?:^|[\r\n])[\t\f ]*content-security-policy(?:-report-only)?[\t ]*:[\t ]*/gi)];
-        const fields = headers.length ? headers.map((header, index) =>
-            input.slice(header.index + header[0].length, headers[index + 1]?.index ?? input.length)
-        ) : [input];
+        const headerFields = [...input.matchAll(httpHeaderPattern)];
+        const cspHeaders = headerFields.filter(header =>
+            cspHeaderNames.has(header[2].toLowerCase())
+        );
+        const fields = cspHeaders.length ? cspHeaders.map(header => {
+            const index = headerFields.indexOf(header);
+            // A more-indented field-like line is a continuation of this value.
+            const nextHeader = headerFields.slice(index + 1).find(candidate =>
+                candidate[1].length <= header[1].length
+            );
+            return input.slice(
+                header.index + header[0].length,
+                nextHeader?.index ?? input.length
+            );
+        }) : [input];
         const policies = [];
-        let isPolicy = headers.length > 0;
+        let isPolicy = cspHeaders.length > 0;
         for (let field of fields) {
             let chromium = false;
             field = field.replace(/(^|[;\r\n])[\t\f ]*([a-z0-9-]+)[\t\f ]*:[\t\f ]*/gi, (match, separator, name) => {
