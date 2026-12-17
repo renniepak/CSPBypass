@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CSP Domain Rankings</title>
+
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --card: #101419;
+      --muted: #a6b0c0;
+      --text: #e7edf5;
+      --border: #212934;
+      --accent: #66f0a7;
+      --accent-strong: #3ee68f;
+      --ring: rgba(102, 240, 167, 0.45);
+      --shadow: 0 10px 25px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.3);
+      --radius: 16px;
+      --radius-sm: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f7f9;
+        --card: #ffffff;
+        --muted: #5b6470;
+        --text: #11161c;
+        --border: #e8edf3;
+        --accent: #1fb87a;
+        --accent-strong: #149b66;
+        --ring: rgba(31, 184, 122, 0.3);
+        --shadow: 0 10px 24px rgba(16,24,40,.08), 0 2px 8px rgba(16,24,40,.06);
+      }
+    }
+
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(1200px 500px at 10% -10%, rgba(102,240,167,.12), transparent 60%),
+        radial-gradient(900px 500px at 110% 10%, rgba(102,206,240,.12), transparent 60%),
+        var(--bg);
+      background-attachment: fixed;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container { max-width: 960px; padding: 32px 20px 56px; margin: 0 auto; }
+
+    /* ── Header ── */
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; margin-bottom: 28px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 38px; height: 38px; border-radius: 10px;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, rgba(102,240,167,.22), rgba(102,206,240,.16));
+      border: 1px solid var(--border); box-shadow: var(--shadow); flex-shrink: 0;
+    }
+    .brand h1 { margin: 0; font-size: clamp(22px, 3vw, 28px); }
+    .header-actions { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+    .cta {
+      padding: 10px 14px; border-radius: 999px;
+      background: var(--card); border: 1px solid var(--border);
+      color: var(--text); text-decoration: none;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: transform .08s ease, border-color .2s ease, box-shadow .2s ease;
+      box-shadow: var(--shadow); cursor: pointer;
+      font-family: var(--sans); font-size: 1rem; line-height: 1;
+    }
+    .cta:hover { transform: translateY(-1px); border-color: rgba(102,206,240,.4); }
+    .cta.active {
+      background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+      color: #072312; border-color: transparent; font-weight: 600;
+      box-shadow: 0 8px 16px rgba(31,184,122,.25);
+    }
+    .cta.active:hover { filter: brightness(1.03); }
+
+    /* ── Card ── */
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,0)), var(--card);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: var(--shadow); padding: 18px;
+    }
+
+    label { display: block; font-size: 13px; color: var(--muted); margin: 2px 0 10px; }
+
+    /* ── Progress bar ── */
+    .progress-wrap {
+      height: 3px; background: var(--border); border-radius: 99px;
+      overflow: hidden; margin-bottom: 14px;
+      opacity: 0; transition: opacity .3s ease;
+    }
+    .progress-wrap.visible { opacity: 1; }
+    .progress-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--accent), rgba(102,206,240,.8));
+      border-radius: 99px;
+      transition: width .25s ease;
+    }
+
+    /* ── Search ── */
+    .textarea-wrap {
+      border: 1px solid var(--border); border-radius: var(--radius);
+      background: var(--card); overflow: hidden;
+      transition: border-color .2s ease, box-shadow .2s ease;
+      display: flex; align-items: center;
+    }
+    .textarea-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 6px var(--ring); }
+    .search-icon { padding: 0 4px 0 16px; color: var(--muted); display: flex; align-items: center; flex-shrink: 0; }
+    #search {
+      flex: 1; padding: 14px 16px; font-size: 15px; line-height: 1.5;
+      color: var(--text); background: transparent; border: 0; outline: none;
+      font-family: var(--sans);
+    }
+    #search::placeholder { color: var(--muted); }
+
+    /* ── Results ── */
+    .results-wrap { margin-top: 16px; }
+    .results-head {
+      display: flex; align-items: center; justify-content: space-between;
+      color: var(--muted); font-size: 13px; margin: 8px 2px 10px;
+    }
+
+    ul { list-style: none; padding: 0; margin: 0; }
+    li {
+      position: relative; padding: 13px 44px 13px 14px;
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      margin-bottom: 10px;
+      background: linear-gradient(180deg, rgba(255,255,255,.02), rgba(0,0,0,.02));
+      cursor: pointer;
+      transition: border-color .18s ease, background .18s ease, transform .06s ease;
+      display: flex; align-items: center; gap: 11px; word-break: break-all;
+    }
+    li:hover {
+      border-color: rgba(102,206,240,.4);
+      background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(0,0,0,.04));
+      transform: translateY(-1px);
+    }
+    li .copy-icon {
+      position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      opacity: .7; pointer-events: none; color: var(--muted);
+    }
+    li:hover .copy-icon { opacity: 1; transform: translateY(-50%) scale(1.02); }
+    li.copied {
+      background: linear-gradient(180deg, rgba(102,240,167,.18), rgba(102,240,167,.06)) !important;
+      border-color: rgba(102,240,167,.45) !important;
+    }
+
+    .rank-badge { font-family: var(--mono); font-size: 11px; color: var(--muted); min-width: 36px; text-align: right; flex-shrink: 0; }
+    .favicon { width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; opacity: .85; }
+    .favicon-gap { width: 16px; flex-shrink: 0; }
+    .domain-text { flex: 1; font-family: var(--mono); font-size: 14px; min-width: 0; }
+    .bar-wrap { width: 72px; flex-shrink: 0; height: 4px; background: var(--border); border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); border-radius: 99px; opacity: .7; }
+    .count-text { font-family: var(--mono); font-size: 12px; color: var(--muted); flex-shrink: 0; min-width: 52px; text-align: right; }
+
+    #sentinel { height: 36px; display: flex; align-items: center; justify-content: center; }
+    .spinner {
+      width: 18px; height: 18px;
+      border: 2px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Loading overlay ── */
+    .load-status {
+      text-align: center; padding: 28px 0 16px; color: var(--muted); font-size: 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+    }
+    .load-status .spinner { width: 22px; height: 22px; }
+
+    .empty-state { text-align: center; padding: 28px 0 16px; color: var(--muted); font-size: 14px; }
+
+    .footer { text-align: center; margin-top: 28px; color: var(--muted); font-size: 14px; }
+    .footer a { color: var(--text); text-underline-offset: 3px; }
+
+    #toast {
+      position: fixed; top: 1rem; right: 1rem;
+      background: var(--card); color: var(--text);
+      padding: 10px 14px; border-radius: 12px;
+      border: 1px solid var(--border); box-shadow: var(--shadow);
+      opacity: 0; transform: translateY(-10px);
+      transition: opacity .28s ease, transform .28s ease;
+      z-index: 1000; pointer-events: none; font-size: 14px;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 3l7 3v5c0 5-3.5 8.7-7 10-3.5-1.3-7-5-7-10V6l7-3z" stroke="currentColor" stroke-width="1.5" opacity=".9"/>
+            <path d="M9.5 11.5a2.5 2.5 0 115 0v1.5h-5v-1.5z" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+        </div>
+        <h1>CSP Domain Rankings</h1>
+      </div>
+      <div class="header-actions">
+        <button class="cta" id="filterBtn" onclick="toggleDomainsOnly()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+          </svg>
+          <span>Domains only</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="card" aria-labelledby="search-label">
+      <label id="search-label" for="search">
+        <span id="count-label">Loading…</span> — filter by domain name
+      </label>
+
+      <!-- Progress bar for download -->
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+
+      <div class="textarea-wrap">
+        <span class="search-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        </span>
+        <input type="text" id="search" placeholder="e.g. googleapis.com, cdn, analytics …" autocomplete="off" spellcheck="false" disabled>
+      </div>
+
+      <div class="results-wrap">
+        <div class="results-head">
+          <span>Results: <span id="resultsCount">—</span></span>
+          <span>Click any item to copy</span>
+        </div>
+        <ul id="results">
+          <div class="load-status" id="loadStatus">
+            <div class="spinner"></div>
+            <span id="loadMsg">Fetching dataset from GitHub…</span>
+          </div>
+        </ul>
+        <div id="sentinel"></div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Generated from <a href="https://commoncrawl.org" target="_blank" rel="noopener">Common Crawl</a> WAT files ·
+      CSP <code>script-src</code> domains ranked by occurrence ·
+      Showing entries with <strong>count ≥ 10</strong>
+    </footer>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // ── Config ────────────────────────────────────────────────────────────
+    const DATA_URL   = 'https://cdn.jsdelivr.net/gh/renniepak/CSPBypass@main/csp_domains.json';
+    const MIN_COUNT  = 10;
+    const PAGE       = 60;
+
+    // ── State ─────────────────────────────────────────────────────────────
+    let allData     = [];
+    let filtered    = [];
+    let displayed   = 0;
+    let maxCount    = 1;
+    let filterText  = '';
+    let domainsOnly = false;
+    let loading     = false;
+    let toastTimer;
+
+    const NON_DOMAIN_RE = /^(blob:|data:|https?:|wss?:|ftp:|'|mediastream:|filesystem:|\*$)/i;
+    function isNonDomain(s) {
+      if (!s) return true;
+      if (NON_DOMAIN_RE.test(s)) return true;
+      if (!s.includes('.')) return true;
+      return false;
+    }
+
+    // ── UI helpers ────────────────────────────────────────────────────────
+    const $ = id => document.getElementById(id);
+
+    function setProgress(pct) {
+      $('progressWrap').classList.add('visible');
+      $('progressBar').style.width = pct + '%';
+    }
+
+    function hideProgress() {
+      $('progressBar').style.width = '100%';
+      setTimeout(() => {
+        $('progressWrap').style.opacity = '0';
+        $('progressWrap').style.transition = 'opacity .5s ease';
+      }, 300);
+    }
+
+    function setMsg(msg) { $('loadMsg').textContent = msg; }
+
+    // ── Stream-fetch + filter ─────────────────────────────────────────────
+    // We stream the response so we can show download progress,
+    // then parse JSON and filter count >= MIN_COUNT in one pass.
+    async function loadData() {
+      try {
+        const res = await fetch(DATA_URL);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+
+        const contentLength = res.headers.get('Content-Length');
+        const total = contentLength ? parseInt(contentLength, 10) : null;
+
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+
+        setMsg('Downloading…');
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          if (total) {
+            setProgress(Math.min(98, (received / total) * 100));
+          } else {
+            // indeterminate — pulse between 20–80
+            const pseudo = 20 + (Math.sin(received / 50000) + 1) * 30;
+            setProgress(pseudo);
+          }
+        }
+
+        setMsg('Parsing & filtering…');
+        setProgress(99);
+
+        // Decode entire buffer
+        const text = new TextDecoder().decode(
+          // merge Uint8Array chunks
+          (() => {
+            const out = new Uint8Array(received);
+            let pos = 0;
+            for (const c of chunks) { out.set(c, pos); pos += c.length; }
+            return out;
+          })()
+        );
+
+        const raw = JSON.parse(text);
+
+        // Normalise + filter in one pass
+        if (Array.isArray(raw)) {
+          for (const r of raw) {
+            const domain = String(r.domain ?? r[0] ?? '');
+            const count  = Number(r.count  ?? r[1] ?? 0);
+            if (count >= MIN_COUNT) allData.push({ domain, count });
+          }
+        } else {
+          for (const [domain, count] of Object.entries(raw)) {
+            const c = Number(count) || 0;
+            if (c >= MIN_COUNT) allData.push({ domain, count: c });
+          }
+        }
+
+        // Already sorted descending from source, but re-sort to be safe
+        allData.sort((a, b) => b.count - a.count);
+        maxCount = allData[0]?.count || 1;
+
+        hideProgress();
+        $('loadStatus').remove();
+        $('search').disabled = false;
+        $('search').focus();
+        setCountLabel();
+        applyFilter();
+
+      } catch (err) {
+        $('loadMsg').textContent = 'Failed to load: ' + err.message;
+        $('loadStatus').querySelector('.spinner').style.display = 'none';
+        $('count-label').textContent = 'Error loading dataset';
+      }
+    }
+
+    loadData();
+
+    // ── Controls ──────────────────────────────────────────────────────────
+    $('search').addEventListener('input', function () {
+      filterText = this.value.trim().toLowerCase();
+      applyFilter();
+    });
+
+    function toggleDomainsOnly() {
+      domainsOnly = !domainsOnly;
+      $('filterBtn').classList.toggle('active', domainsOnly);
+      applyFilter();
+    }
+
+    function setCountLabel() {
+      const domainCount = allData.filter(d => !isNonDomain(d.domain)).length;
+      $('count-label').innerHTML =
+        `<strong style="color:var(--text)">${allData.length.toLocaleString()}</strong> entries (count ≥ ${MIN_COUNT}) &mdash; ` +
+        `<strong style="color:var(--text)">${domainCount.toLocaleString()}</strong> real hostnames`;
+    }
+
+    function applyFilter() {
+      filtered = allData.filter(d => {
+        if (domainsOnly && isNonDomain(d.domain)) return false;
+        if (filterText && !d.domain.toLowerCase().includes(filterText)) return false;
+        return true;
+      });
+      displayed = 0;
+      $('results').innerHTML = '';
+      $('resultsCount').textContent = filtered.length.toLocaleString();
+      if (filtered.length === 0) {
+        $('results').innerHTML = `<div class="empty-state">No entries match your filter.</div>`;
+        $('sentinel').innerHTML = '';
+        return;
+      }
+      loadMore();
+    }
+
+    function loadMore() {
+      if (loading) return;
+      const chunk = filtered.slice(displayed, displayed + PAGE);
+      if (chunk.length === 0) { $('sentinel').innerHTML = ''; return; }
+      loading = true;
+      $('sentinel').innerHTML = '<div class="spinner"></div>';
+      requestAnimationFrame(() => {
+        const frag = document.createDocumentFragment();
+        chunk.forEach((item, i) => frag.appendChild(makeItem(item, displayed + i + 1)));
+        $('results').appendChild(frag);
+        displayed += chunk.length;
+        loading = false;
+        $('sentinel').innerHTML = '';
+      });
+    }
+
+    function makeItem(item, rank) {
+      const pct  = (item.count / maxCount * 100).toFixed(2);
+      const real = !isNonDomain(item.domain);
+      const li   = document.createElement('li');
+
+      const faviconHtml = real
+        ? `<img class="favicon" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(item.domain)}&sz=32" alt="" loading="lazy" onerror="this.className='favicon-gap'">`
+        : `<span class="favicon-gap"></span>`;
+
+      li.innerHTML = `
+        <span class="rank-badge">#${rank}</span>
+        ${faviconHtml}
+        <span class="domain-text">${escHtml(item.domain)}</span>
+        <div class="bar-wrap"><div class="bar-fill" style="width:${pct}%"></div></div>
+        <span class="count-text">${item.count.toLocaleString()}</span>
+        <svg class="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2"/>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>`;
+
+      li.addEventListener('click', () => {
+        navigator.clipboard.writeText(item.domain).then(() => {
+          li.classList.add('copied');
+          showToast(`Copied: ${item.domain}`);
+          setTimeout(() => li.classList.remove('copied'), 1400);
+        });
+      });
+
+      return li;
+    }
+
+    function escHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function showToast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    // Infinite scroll
+    new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting) loadMore();
+    }, { rootMargin: '300px' }).observe($('sentinel'));
+  </script>
+</body>
+</html>
