@@ -199,7 +199,7 @@ restoreSearch();
 fetchText('https://api.github.com/repos/renniepak/CSPBypass/contents/credits.txt?ref=main')
   .then(text => { creditsSpan.textContent = text.trim().split(/\r?\n/).join(', '); })
   .catch(() => { creditsSpan.textContent = 'See credits.txt on GitHub.'; });
-fetchText('./data.tsv')
+fetchText('https://api.github.com/repos/renniepak/CSPBypass/contents/data.tsv?ref=main')
   .then(text => {
     items = parseTSV(text, document);
     datasetWarnings = items.flatMap(item => item.warnings.map(warning => `${item.domain}: ${warning}`));
