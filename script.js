@@ -196,10 +196,10 @@ async function fetchText(url) {
 
 restoreSearch();
 // Credits must never delay loading the searchable data or installing listeners.
-fetchText('https://api.github.com/repos/renniepak/CSPBypass/contents/credits.txt?ref=main')
+fetchText('./credits.txt')
   .then(text => { creditsSpan.textContent = text.trim().split(/\r?\n/).join(', '); })
   .catch(() => { creditsSpan.textContent = 'See credits.txt on GitHub.'; });
-fetchText('https://api.github.com/repos/renniepak/CSPBypass/contents/data.tsv?ref=main')
+fetchText('./data.tsv')
   .then(text => {
     items = parseTSV(text, document);
     datasetWarnings = items.flatMap(item => item.warnings.map(warning => `${item.domain}: ${warning}`));
